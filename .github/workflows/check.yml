@@ -10,6 +10,7 @@ jobs:
         with:
           fetch-depth: 0
       - run: node --test test/*.test.js
+      - run: node build.js --check
       - name: スクリプトを変えたら @version も上がっているか
         if: github.event_name == 'pull_request'
         env:

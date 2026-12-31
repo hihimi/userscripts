@@ -12,5 +12,5 @@ while IFS= read -r f; do
     echo "$f: @version を $old より上げてください（現在 $new）"
     fail=1
   fi
-done < <(git diff --name-only --diff-filter=M "$base"...HEAD -- 'scripts/*.user.js')
+done < <(git diff --name-only --diff-filter=M "$base"...HEAD -- 'scripts/*.user.js' all-scripts.user.js)
 exit $fail
