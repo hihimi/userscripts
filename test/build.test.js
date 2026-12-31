@@ -5,7 +5,7 @@ const { build, matchToRegExp } = require('../build.js');
 
 const script = (name, meta, body) => ({
   file: `${name}.user.js`,
-  source: `// ==UserScript==\n// @name ${name}\n${meta.map((m) => `// @${m}\n`).join('')}// ==/UserScript==\n${body}`,
+  source: `// ==UserScript==\n// @name ${name}\n// @grant unsafeWindow\n${meta.map((m) => `// @${m}\n`).join('')}// ==/UserScript==\n${body}`,
 });
 
 // まとめ版を偽の Tampermonkey 環境で動かす
@@ -81,4 +81,21 @@ test('権限はまとめ、再現できない指定は止める', () => {
   assert.match(out, /@grant\s+GM_xmlhttpRequest/);
   assert.match(out, /@connect\s+x\.com/);
   assert.throws(() => build([script('a', ['match *://*/*', 'require https://x.com/y.js'], '')], '1.0.0'), /@require/);
+});
+
+test('文法エラーのあるスクリプトは、ファイル名を示して止める', () => {
+  assert.throws(() => build([script('bad', ['match *://*/*'], 'const x = ;')], '1.0.0'), /bad\.user\.js: 文法エラー/);
+});
+
+test('@grant none と指定なしは、確認済みのもの以外は止める', () => {
+  const file = (name, grant) => ({ file: name, source: `// ==UserScript==\n// @name a\n// @match *://*/*\n${grant}// ==/UserScript==\n` });
+  assert.throws(() => build([file('a.user.js', '// @grant none\n')], '1.0.0'), /unsafeWindow/);
+  assert.throws(() => build([file('a.user.js', '')], '1.0.0'), /unsafeWindow/);
+  build([file('short-product-url.user.js', '// @grant none\n')], '1.0.0');
+});
+
+test('中身が違えば、@version が同じでも「内容」の行が変わる', () => {
+  const line = (body) => build([script('a', ['match *://*/*'], body)], '1.0.1').match(/^\/\/ 内容: \w{16}$/m)[0];
+  assert.notStrictEqual(line('1'), line('2'));
+  assert.strictEqual(line('1'), line('1'));
 });

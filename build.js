@@ -1,8 +1,10 @@
 // scripts/*.user.js を1本にまとめて all-scripts.user.js を作る。
 //   node build.js          作り直す（中身が変わったら @version も自動で上がる）
 //   node build.js --check  作り直し忘れがないか確かめる（CI用）
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const OUT = path.join(__dirname, 'all-scripts.user.js');
 const DIR = path.join(__dirname, 'scripts');
@@ -11,6 +13,8 @@ const RUN_AT = ['document-start', 'document-end', 'document-idle'];
 const IGNORED = ['name', 'namespace', 'version', 'description', 'author', 'license', 'icon', 'updateURL', 'downloadURL'];
 const USED = ['match', 'exclude-match', 'run-at', 'noframes', 'grant', 'connect'];
 const BASE_GRANTS = ['GM_getValue', 'GM_setValue', 'GM_registerMenuCommand'];
+// @grant none（または指定なし）でも、ページ側の変数を使わず、まとめ版で動くと確かめたもの
+const SANDBOX_OK = ['short-product-url.user.js'];
 
 function parseMeta(source, file) {
   const block = source.match(/^\/\/ ==UserScript==\r?\n([\s\S]*?)^\/\/ ==\/UserScript==/m);
@@ -26,6 +30,10 @@ function parseMeta(source, file) {
   if (!meta.name || !meta.match) throw new Error(`${file}: @name と @match が必要です`);
   const runAt = meta['run-at']?.[0] ?? 'document-idle';
   if (!RUN_AT.includes(runAt)) throw new Error(`${file}: @run-at ${runAt} は未対応です`);
+  // まとめ版は権限付きで動くので、単体の @grant none と違ってページ側の変数が直接は見えない
+  if ((meta.grant ?? ['none']).includes('none') && !SANDBOX_OK.includes(file)) {
+    throw new Error(`${file}: @grant none はまとめ版では再現できません。ページ側の変数を使うなら @grant unsafeWindow を付けて unsafeWindow.変数名 と書き、使わないなら build.js の SANDBOX_OK に足してください`);
+  }
   return { ...meta, runAt };
 }
 
@@ -37,6 +45,17 @@ function matchToRegExp(pattern) {
   const scheme = m[1] === '*' ? 'https?' : m[1];
   const host = m[2] === '*' ? '[^/]+' : m[2].startsWith('*.') ? `(?:[^/]+\\.)?${esc(m[2].slice(2))}` : esc(m[2]);
   return new RegExp(`^${scheme}://${host}${esc(m[3]).replace(/\*/g, '.*')}$`);
+}
+
+// ヘッダーを除いた本体を返す。文法エラーが1本でもあるとまとめ版全体が動かなくなるので、ここで止める
+function parseBody(source, file) {
+  const body = source.replace(/^\/\/ ==UserScript==[\s\S]*?^\/\/ ==\/UserScript==\r?\n/m, '').trim();
+  try {
+    new vm.Script(`({ run() {\n${body}\n} })`);
+  } catch (e) {
+    throw new Error(`${file}: 文法エラーです: ${e.message}`);
+  }
+  return body;
 }
 
 // まとめ版の中で動く部分
@@ -102,26 +121,31 @@ function build(files, version) {
     runAt: ${JSON.stringify(meta.runAt)},
     noframes: ${Boolean(meta.noframes)},
     run() {
-${source.replace(/^\/\/ ==UserScript==[\s\S]*?^\/\/ ==\/UserScript==\r?\n/m, '').trim()}
+${parseBody(source, file)}
     },
   },`;
   });
-  return `// ==UserScript==
+  const render = (hash) => `// ==UserScript==
 ${header.join('\n')}
 // ==/UserScript==
 
 // このファイルは build.js が作る。直接編集しない。
+// 内容: ${hash}
 (${runtime})([
 ${entries.join('\n')}
 ]);
 `;
+  // 並行する2つのPRが同じ @version になっても、この行が必ず衝突するので、作り直さずにはマージできない
+  return render(crypto.createHash('sha256').update(render('')).digest('hex').slice(0, 16));
 }
 
 function main() {
   const files = fs.readdirSync(DIR).filter((f) => f.endsWith('.user.js')).sort()
     .map((file) => ({ file, source: fs.readFileSync(path.join(DIR, file), 'utf8') }));
   const old = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8') : '';
-  const version = old.match(/^\/\/ @version\s+(\S+)/m)?.[1] ?? '1.0.0';
+  // 衝突の印が残ったまま実行されたときは、両側のうち新しい方から数える
+  const version = [...old.matchAll(/^\/\/ @version\s+(\S+)/gm)].map((m) => m[1])
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1) ?? '1.0.0';
   if (build(files, version) === old) return console.log('all-scripts.user.js は最新です');
   if (process.argv.includes('--check')) {
     console.error('all-scripts.user.js が古いままです。node build.js を実行してください');

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         まとめスクリプト（hihimi/userscripts）
 // @namespace    https://github.com/hihimi/userscripts
-// @version      1.0.0
+// @version      1.0.1
 // @description  scripts/ にある全スクリプトを1本で動かす。オン・オフは Tampermonkey のメニューから
 // @match        *://*/*
 // @run-at       document-start
@@ -14,6 +14,7 @@
 // ==/UserScript==
 
 // このファイルは build.js が作る。直接編集しない。
+// 内容: 0fdfe11677a7c620
 (function runtime(scripts) {
   const url = `${location.protocol}//${location.hostname}${location.pathname}${location.search}`;
   const isTop = window.top === window.self;

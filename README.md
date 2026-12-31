@@ -29,6 +29,9 @@ Tampermonkey 用のスクリプト集。
 3. 上の表を直して、プルリクエストを出す。
 
 - `@require` など、まとめ版で再現できない指定は `build.js` がエラーにする。
+- 文法エラーのあるスクリプトも `build.js` がエラーにする。
+- `@grant none` のスクリプトは、まとめ版ではページ側の変数が直接見えない。使うなら `@grant unsafeWindow` を付けて `unsafeWindow.変数名` と書く。使わないなら `build.js` の `SANDBOX_OK` に足す。
+- `all-scripts.user.js` が衝突したら、`main` を取り込んで `node build.js` を実行し直す（衝突の印は残ったままでよい）。
 - `@connect` を新しく足した更新は、Tampermonkey が確認を求めることがある。
 - `GM_setValue` の保存先は全スクリプトで共有なので、キーの先頭にスクリプト名を付ける。
 
